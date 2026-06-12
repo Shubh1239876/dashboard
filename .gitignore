@@ -1,0 +1,58 @@
+# ===============================
+# PETRODESK Intelligence Terminal
+# ===============================
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Database (auto-generated at startup)
+backend/petrodesk_data.db
+backend/petrodesk_data.db-journal
+backend/petrodesk_data.db-wal
+
+# Environment secrets
+.env
+.env.local
+.env.production
+
+# Large data files (too big for GitHub — download separately)
+data/*.csv
+data/*.parquet
+data/*.xlsx
+
+# Zip archives
+*.zip
+
+# Logs
+*.log
+
+# Gemini artifacts
+.gemini/

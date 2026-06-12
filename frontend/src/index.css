@@ -1,0 +1,59 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Outfit:wght@300;400;500;600;700;800&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-obsidian text-slate-100 font-sans antialiased overflow-x-hidden;
+    background-image: 
+      radial-gradient(at 0% 0%, rgba(11, 15, 25, 0.9) 0, transparent 50%),
+      radial-gradient(at 100% 0%, rgba(6, 182, 212, 0.05) 0, transparent 40%),
+      radial-gradient(at 50% 100%, rgba(16, 185, 129, 0.03) 0, transparent 50%);
+  }
+
+  /* Custom Scrollbar Styles */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  
+  ::-webkit-scrollbar-track {
+    @apply bg-obsidian;
+  }
+  
+  ::-webkit-scrollbar-thumb {
+    @apply bg-obsidian-light rounded border border-obsidian;
+  }
+  
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-slate-700;
+  }
+}
+
+@layer utilities {
+  .glass-panel {
+    @apply bg-obsidian-card/85 backdrop-blur-md border border-obsidian-border rounded-xl;
+  }
+  
+  .glass-panel-glow {
+    @apply bg-obsidian-card/90 backdrop-blur-md border border-obsidian-border/80 shadow-glow-cyan rounded-xl;
+  }
+  
+  .table-header {
+    @apply text-xs font-mono font-bold tracking-wider text-slate-400 uppercase py-2.5 px-4 text-left border-b border-obsidian-border bg-obsidian-card/50;
+  }
+  
+  .table-cell {
+    @apply text-sm py-2.5 px-4 border-b border-obsidian-border/50 font-sans text-slate-200;
+  }
+  
+  .btn-terminal {
+    @apply font-mono text-xs px-3 py-1.5 rounded border border-slate-700 hover:border-cyber-cyan hover:text-cyber-cyan transition-all duration-300 uppercase;
+  }
+
+  .blink-fast {
+    animation: pulseGlow 0.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+}
