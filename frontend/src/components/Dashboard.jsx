@@ -170,10 +170,25 @@ export default function Dashboard() {
 
   const fetchAnalysisStatus = async () => {
     try {
-      // Regime
+      // 1. Check if analysis engines are ready
+      const statusRes = await fetch(`${API_BASE}/analysis/status`);
+      if (statusRes.ok) {
+        const statusData = await statusRes.json();
+        if (statusData.status === 'ready' && !analysisReady) {
+          setAnalysisReady(true);
+          // Immediately fetch full regime + signal data on first ready
+          fetchRegimeData();
+          fetchSignalsData();
+        }
+      }
+
+      // 2. Always poll lightweight current regime + signal count for header cards
       fetch(`${API_BASE}/regime/current`)
         .then(res => res.json())
-        .then(data => setRegimeData(data))
+        .then(data => {
+          if (data && !data.status) setRegimeData(data);
+          else if (data && data.status !== 'initializing') setRegimeData(data);
+        })
         .catch(() => {});
         
       // TS Regime
@@ -182,12 +197,16 @@ export default function Dashboard() {
         .then(data => setTsRegime(data.current_regime || 'Unknown'))
         .catch(() => {});
 
-      // Signals
+      // Signals count for header
       fetch(`${API_BASE}/signals/ranked`)
         .then(res => res.json())
         .then(data => {
           if (Array.isArray(data)) {
             setSignalCount(data.length);
+            // If we got actual signal data and signalsData is still null, populate it
+            if (!signalsData && data.length > 0) {
+              setSignalsData(data);
+            }
           }
         })
         .catch(() => {});
@@ -197,13 +216,11 @@ export default function Dashboard() {
         .then(res => res.json())
         .then(data => {
             if (Array.isArray(data)) {
-                // sort chronologically
                 const sortedAlerts = [...data].sort((a, b) => a.timestamp - b.timestamp);
                 let newLatestTime = lastAlertTimeRef.current;
                 
                 sortedAlerts.forEach(alert => {
                     if (alert.timestamp > lastAlertTimeRef.current) {
-                        // Display toast based on level
                         if (alert.level === 'success') {
                             toast.success(alert.message, { autoClose: 10000 });
                         } else if (alert.level === 'warning') {

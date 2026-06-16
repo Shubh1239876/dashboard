@@ -97,6 +97,16 @@ class RegimeEngine:
         else:
             features['brent_wti_spread'] = 0.0
             
+        if 'CL=F' in df.columns and 'CL=F_c2' in df.columns:
+            features['wti_time_spread'] = df['CL=F'] - df['CL=F_c2']
+        else:
+            features['wti_time_spread'] = 0.0
+            
+        if 'CL=F' in df.columns and 'CL=F_c12' in df.columns:
+            features['wti_time_spread_m1_m12'] = df['CL=F'] - df['CL=F_c12']
+        else:
+            features['wti_time_spread_m1_m12'] = 0.0
+            
         if all(k in df.columns for k in ['HO=F', 'RB=F']):
             features['crack_spread_321'] = (2 * df['RB=F'] * 42 + df['HO=F'] * 42 - 3 * cl_close) / 3
         else:
@@ -161,6 +171,13 @@ class RegimeEngine:
 
     def _characterize_regimes(self, features_df: pd.DataFrame, labels: np.array, n_states: int, model) -> dict:
         chars = {}
+        
+        # Pre-compute global medians/percentiles for smarter labeling
+        med_vol = features_df['realized_vol_21d'].median()
+        med_ret = features_df['wti_returns_5d'].median()
+        med_inv = features_df['inventory_zscore'].median()
+        med_vix = features_df['vix_level'].median()
+        
         for i in range(n_states):
             mask = (labels == i)
             subset = features_df[mask]
@@ -175,20 +192,48 @@ class RegimeEngine:
             mean_vix = subset['vix_level'].mean()
             obs_count = len(subset)
             
-            # Calculate duration
-            changes = np.diff(np.where(mask)[0])
-            avg_duration = np.mean(changes[changes == 1]) if len(changes) > 0 else 1.0
-            if np.isnan(avg_duration): avg_duration = 1.0
-            
-            # Label heuristic
-            if mean_ret > 0 and mean_vol < features_df['realized_vol_21d'].median():
-                name = "Bull Trend / Tight Supply"
-            elif mean_ret < 0 and mean_vol > features_df['realized_vol_21d'].median():
-                name = "Risk-Off Selldown"
-            elif mean_ret > 0 and mean_vol > features_df['realized_vol_21d'].median():
-                name = "Volatile Recovery"
+            # Calculate average run length (consecutive days in same regime)
+            regime_positions = np.where(mask)[0]
+            if len(regime_positions) > 1:
+                diffs = np.diff(regime_positions)
+                runs = []
+                current_run = 1
+                for d in diffs:
+                    if d == 1:
+                        current_run += 1
+                    else:
+                        runs.append(current_run)
+                        current_run = 1
+                runs.append(current_run)
+                avg_duration = float(np.mean(runs))
             else:
+                avg_duration = 1.0
+            
+            # Multi-dimensional labeling using return, vol, inventory, and VIX
+            # This creates more distinct labels than a simple 2x2 grid
+            is_bull = mean_ret > 0
+            is_high_vol = mean_vol > med_vol
+            is_draw = mean_inv < med_inv  # Below median = tighter supply
+            is_high_fear = mean_vix > med_vix
+            
+            if is_bull and not is_high_vol and is_draw:
+                name = "Bull Trend / Tight Supply"
+            elif is_bull and not is_high_vol and not is_draw:
+                name = "Steady Accumulation"
+            elif not is_bull and is_high_vol and is_high_fear:
+                name = "Risk-Off Selldown"
+            elif not is_bull and is_high_vol and not is_high_fear:
+                name = "Bearish Liquidation"
+            elif is_bull and is_high_vol and is_draw:
+                name = "Volatile Recovery"
+            elif is_bull and is_high_vol and not is_draw:
+                name = "Speculative Rally"
+            elif not is_bull and not is_high_vol and is_draw:
+                name = "Quiet Contango / Draw"
+            elif not is_bull and not is_high_vol:
                 name = "Range-Bound / Contango"
+            else:
+                name = f"Mixed Regime"
                 
             chars[i] = {
                 "name": name,
@@ -199,15 +244,40 @@ class RegimeEngine:
                 "observation_count": int(obs_count),
                 "avg_duration_days": float(avg_duration)
             }
+        
+        # Enforce unique names — if duplicates exist, append a distinguishing qualifier
+        name_counts = {}
+        for i, c in chars.items():
+            n = c.get("name", "")
+            name_counts[n] = name_counts.get(n, 0) + 1
+        
+        duplicated = {n for n, count in name_counts.items() if count > 1}
+        
+        if duplicated:
+            for i, c in chars.items():
+                if c.get("name") in duplicated:
+                    # Differentiate by the most distinctive feature
+                    vol_label = "High Vol" if c["mean_volatility"] > med_vol * 1.1 else "Low Vol"
+                    inv_label = "Tight Inv" if c["mean_inventory_zscore"] < -0.3 else "Ample Inv" if c["mean_inventory_zscore"] > 0.3 else "Neutral Inv"
+                    chars[i]["name"] = f"{c['name']} ({vol_label}, {inv_label})"
             
         return chars
 
     def _compute_sub_regimes(self, df: pd.DataFrame) -> pd.DataFrame:
         subs = pd.DataFrame(index=df.index)
         
-        # Curve Structure
-        median_spread = df['brent_wti_spread'].median()
-        subs['curve_structure'] = np.where(df['brent_wti_spread'] > median_spread, "Backwardation Bias", "Contango Bias")
+        # Curve Structure (Time Spread)
+        # Using wti_time_spread (M1 - M2). If > 0, Backwardation. If < 0, Contango.
+        time_spread = df['wti_time_spread']
+        spread_std = time_spread.std()
+        
+        def curve_bucket(val):
+            if val > spread_std: return "Deep Backwardation"
+            if val > 0: return "Backwardation"
+            if val < -spread_std: return "Deep Contango"
+            return "Contango"
+            
+        subs['curve_structure'] = time_spread.apply(curve_bucket)
         
         # Volatility
         vol_33 = df['realized_vol_21d'].quantile(0.33)
@@ -275,28 +345,40 @@ class RegimeEngine:
         if df_features.empty: return {}
         
         cur = self.data_store.conn.cursor()
-        cur.execute("SELECT date, regime_id, regime_name FROM regime_labels ORDER BY date")
-        regime_data = {row[0]: (row[1], row[2]) for row in cur.fetchall()}
+        cur.execute("SELECT date, regime_id, regime_name, drivers_json FROM regime_labels ORDER BY date")
+        
+        import json
+        regime_data = {}
+        for row in cur.fetchall():
+            try:
+                drivers = json.loads(row[3]) if row[3] else {}
+            except Exception:
+                drivers = {}
+            regime_data[row[0]] = (row[1], row[2], drivers)
         
         dates = []
         spreads = {}
-        spread_names = ['brent_wti_spread', 'crack_spread_321']
+        spread_names = ['brent_wti_spread', 'crack_spread_321', 'wti_time_spread', 'wti_time_spread_m1_m12']
         
         for name in spread_names:
             spreads[name] = []
             
         regimes = []
+        curve_structures = []
         
         for idx, row in df_features.iterrows():
             date_str = idx.strftime('%Y-%m-%d')
             dates.append(date_str)
             for name in spread_names:
                 spreads[name].append(float(row.get(name, 0.0)))
-            r_id, r_name = regime_data.get(date_str, (0, "Unknown"))
+                
+            r_id, r_name, drivers = regime_data.get(date_str, (0, "Unknown", {}))
             regimes.append(r_id)
+            curve_structures.append(drivers.get("curve_structure", "Unknown"))
             
         return {
             "dates": dates,
             "spreads": spreads,
-            "regimes": regimes
+            "regimes": regimes,
+            "curve_structures": curve_structures
         }

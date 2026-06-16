@@ -759,7 +759,7 @@ def get_spread_history():
 
 @app.get("/api/analysis/status")
 def get_analysis_status():
-    return {"status": "ready" if _analysis_ready else "initializing"}
+    return {"ready": _analysis_ready, "status": "ready" if _analysis_ready else "initializing"}
 
 @app.get("/api/alerts/live")
 def get_live_alerts(limit: int = 20):

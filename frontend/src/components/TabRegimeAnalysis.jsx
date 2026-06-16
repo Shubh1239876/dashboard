@@ -81,6 +81,35 @@ export default function TabRegimeAnalysis({ regimeData, regimeHistory, regimeCha
     }
   }
 
+  // Prepare Curve Structure Annotations
+  const curveColors = {
+    'Deep Backwardation': 'rgba(255, 59, 48, 0.2)', // cyber-red
+    'Backwardation': 'rgba(255, 215, 0, 0.2)', // cyber-gold
+    'Contango': 'rgba(0, 242, 254, 0.2)', // cyber-cyan
+    'Deep Contango': 'rgba(168, 85, 247, 0.2)', // purple
+    'Unknown': 'rgba(255, 255, 255, 0.05)'
+  };
+
+  const curveAnnotations = {};
+  if (spreadHistory?.dates && spreadHistory?.curve_structures) {
+    let currentStateStart = spreadHistory.dates[0];
+    let currentState = spreadHistory.curve_structures[0];
+    
+    for (let i = 1; i < spreadHistory.dates.length; i++) {
+      if (spreadHistory.curve_structures[i] !== currentState || i === spreadHistory.dates.length - 1) {
+        curveAnnotations[`box${i}`] = {
+          type: 'box',
+          xMin: currentStateStart,
+          xMax: spreadHistory.dates[i],
+          backgroundColor: curveColors[currentState] || curveColors['Unknown'],
+          borderWidth: 0,
+        };
+        currentStateStart = spreadHistory.dates[i];
+        currentState = spreadHistory.curve_structures[i];
+      }
+    }
+  }
+
   const wtiPrices = spreadHistory?.spreads?.brent_wti_spread ? spreadHistory.spreads.brent_wti_spread.map(v => v + 75) : []; // Proxy for WTI if not explicitly returned, we will use spread history
 
   const chartData = {
@@ -117,6 +146,41 @@ export default function TabRegimeAnalysis({ regimeData, regimeHistory, regimeCha
     }
   };
 
+  const curveChartData = {
+    labels: spreadHistory?.dates || [],
+    datasets: [
+      {
+        label: 'WTI M1-M2 Spread ($)',
+        data: spreadHistory?.spreads?.wti_time_spread || [],
+        borderColor: '#a855f7',
+        borderWidth: 2,
+        tension: 0.2,
+        pointRadius: 0,
+      },
+      {
+        label: 'WTI M1-M12 Spread ($)',
+        data: spreadHistory?.spreads?.wti_time_spread_m1_m12 || [],
+        borderColor: '#00f2fe',
+        borderDash: [5, 5],
+        borderWidth: 2,
+        tension: 0.2,
+        pointRadius: 0,
+      }
+    ]
+  };
+
+  const curveChartOptions = {
+    ...chartOptions,
+    plugins: {
+      ...chartOptions.plugins,
+      annotation: { annotations: curveAnnotations }
+    },
+    scales: {
+      ...chartOptions.scales,
+      y: { grid: { color: 'rgba(22, 34, 53, 0.6)' }, ticks: { color: '#a855f7', font: { family: 'JetBrains Mono', size: 10 } } }
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Current Regime Badge */}
@@ -127,12 +191,6 @@ export default function TabRegimeAnalysis({ regimeData, regimeHistory, regimeCha
         <div className="space-y-2">
           <span className="text-xs font-mono font-bold text-slate-400 uppercase tracking-widest">Active Market Regime</span>
           <h2 className="text-3xl font-sans font-bold text-white">{name}</h2>
-        </div>
-        <div className="mt-4 md:mt-0 text-center">
-          <div className="text-xs font-mono text-slate-400 mb-1">CLASSIFICATION CONFIDENCE</div>
-          <span className="text-2xl font-mono font-bold" style={{ color: currentBorderColor }}>
-            {(confidence * 100).toFixed(1)}%
-          </span>
         </div>
       </div>
 
@@ -187,6 +245,30 @@ export default function TabRegimeAnalysis({ regimeData, regimeHistory, regimeCha
             <div key={id} className="flex items-center space-x-2 text-xs font-mono text-slate-400">
               <span className="w-3 h-3 rounded-sm block" style={{ backgroundColor: regimeBorderColors[id] || '#ccc' }}></span>
               <span>{rname}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Curve Structure Timeline Chart */}
+      <div className="glass-panel p-5 space-y-4">
+        <div className="flex justify-between items-center border-b border-obsidian-border pb-3">
+          <h3 className="text-sm font-mono font-bold text-slate-200 uppercase tracking-wide flex items-center gap-2">
+            Historical Curve Structure Overlay
+          </h3>
+        </div>
+        <div className="h-96 w-full relative">
+          {spreadHistory?.dates ? (
+            <Line data={curveChartData} options={curveChartOptions} />
+          ) : (
+            <div className="absolute inset-0 flex items-center justify-center text-slate-500 font-mono text-sm">Waiting for chart data...</div>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-4 pt-2 justify-center">
+          {Object.entries(curveColors).filter(([k]) => k !== 'Unknown').map(([name, color]) => (
+            <div key={name} className="flex items-center space-x-2 text-xs font-mono text-slate-400">
+              <span className="w-3 h-3 rounded-sm block" style={{ backgroundColor: color.replace('0.2', '1') }}></span>
+              <span>{name}</span>
             </div>
           ))}
         </div>

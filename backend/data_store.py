@@ -8,6 +8,7 @@ import requests
 from datetime import datetime, timedelta
 from fredapi import Fred
 import traceback
+from csv_data_loader import load_all_csv_data
 
 logger = logging.getLogger("petrodesk_backend")
 
@@ -94,21 +95,37 @@ class DataStore:
 
     def bootstrap_historical_data(self):
         logger.info("Starting historical data bootstrap...")
+        
+        # STEP 1: Load historical tick data from local CSVs (primary source)
+        # This loads CL (WTI), LCO (Brent), HO (Heating Oil), LGO (Gasoil)
+        # as daily OHLC from 2021-01-04 to 2026-05-22 (~5+ years)
+        try:
+            csv_results = load_all_csv_data(self.conn)
+            logger.info(f"CSV data loaded: {sum(csv_results.values()):,} total records")
+        except Exception as e:
+            logger.error(f"Failed to load CSV data (will fall back to yfinance): {e}")
+        
+        # STEP 2: Supplement with yfinance for tickers NOT in CSVs
+        # CSVs already have: CL=F, BZ=F, HO=F, LGO=F
+        # yfinance needed for: NG=F, RB=F, XOM, CVX, XLE, USO, ^VIX, DX-Y.NYB, ^TNX
         try:
             self._download_price_history(period='5y')
         except Exception as e:
-            logger.error(f"Failed to bootstrap price history: {e}")
+            logger.error(f"Failed to download supplemental yfinance data: {e}")
         
+        # STEP 3: EIA inventories (always from API)
         try:
             self._download_eia_inventories()
         except Exception as e:
             logger.error(f"Failed to bootstrap EIA inventories: {e}")
             
+        # STEP 4: FRED macro indicators (always from API)
         try:
             self._download_fred_indicators()
         except Exception as e:
             logger.error(f"Failed to bootstrap FRED indicators: {e}")
             
+        # STEP 5: Calendar spreads from yfinance (supplements CSV curve data)
         try:
             self._download_calendar_spreads(period='5y')
         except Exception as e:
